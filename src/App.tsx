@@ -10,6 +10,7 @@ import { PeopleView } from './components/PeopleView';
 import { ApiKeysModal } from './components/ApiKeysModal';
 import { AuthScreen } from './components/AuthScreen';
 import { useSocket } from './hooks/useSocket';
+import { DEMO_TOKEN, demoUser, getDemoState } from './demo/demoData';
 import { useCctvStream } from './hooks/useCctvStream';
 import type {
   AuthUser,
@@ -106,6 +107,7 @@ export default function App() {
   const [autoAlertRemainingSec, setAutoAlertRemainingSec] = useState<number | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
   const [apiKeysOpen, setApiKeysOpen] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
 
   useEffect(() => {
     fetch('/api/health')
@@ -121,7 +123,7 @@ export default function App() {
 
   // Restore user session if a token is present in sessionStorage
   useEffect(() => {
-    if (!token || user) {
+    if (!token || user || token === DEMO_TOKEN) {
       setAuthChecking(false);
       return;
     }
@@ -203,14 +205,14 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (token && user) {
+    if (token && user && !demoMode) {
       fetchPropertiesAndState(token);
     }
-  }, [token, user]);
+  }, [token, user, demoMode]);
 
   // Real-time Socket.IO synchronization
   const { socket } = useSocket({
-    token,
+    token: demoMode ? null : token,
     propertyId: selectedPropertyId,
     onPropertySynced: (fullState) => {
       setState(fullState);
@@ -297,7 +299,7 @@ export default function App() {
   });
 
   // 5 FPS FFmpeg WebRTC / Socket.IO Video Stream Consumer
-  const { frameUrls, transportMode } = useCctvStream(token, socket);
+  const { frameUrls, transportMode } = useCctvStream(demoMode ? null : token, socket);
 
   // Real auto-alert countdown clock driven by activeEvent.autoAlertAt
   useEffect(() => {
@@ -353,6 +355,11 @@ export default function App() {
   }, [isReplaying]);
 
   const handleMarkSafe = async () => {
+    if (demoMode && state?.activeEvent) {
+      const evt = { ...state.activeEvent, status: 'marked_safe' as const };
+      setState((prev) => prev ? { ...prev, activeEvent: evt, events: prev.events.map((e) => (e.id === evt.id ? evt : e)) } : prev);
+      return;
+    }
     if (!token || !state?.activeEvent) return;
     setActionLoading(true);
     try {
@@ -379,6 +386,11 @@ export default function App() {
   };
 
   const handleAlertCentre = async () => {
+    if (demoMode && state?.activeEvent) {
+      const evt = { ...state.activeEvent, status: 'alert_sent' as const };
+      setState((prev) => prev ? { ...prev, activeEvent: evt, events: prev.events.map((e) => (e.id === evt.id ? evt : e)) } : prev);
+      return;
+    }
     if (!token || !state?.activeEvent) return;
     setActionLoading(true);
     try {
@@ -405,6 +417,12 @@ export default function App() {
   };
 
   const handleChangeMode = async (mode: PropertyRecord['securityMode']) => {
+    if (demoMode && state?.property) {
+      const property = { ...state.property, securityMode: mode };
+      setProperties([property]);
+      setState((prev) => (prev ? { ...prev, property } : prev));
+      return;
+    }
     if (!token || !state?.property) return;
     await fetch(`/api/properties/${state.property.id}/mode`, {
       method: 'PATCH',
@@ -417,6 +435,11 @@ export default function App() {
   };
 
   const handleAddNote = async (note: string) => {
+    if (demoMode && state?.activeEvent) {
+      const demoNote = { id: Date.now(), eventId: state.activeEvent.id, authorUserId: null, authorName: demoUser.name, note, createdAt: new Date().toISOString() };
+      setState((prev) => (prev ? { ...prev, notes: [demoNote, ...prev.notes] } : prev));
+      return;
+    }
     if (!token || !state?.activeEvent) return;
     const res = await fetch(`/api/events/${state.activeEvent.id}/notes`, {
       method: 'POST',
@@ -437,6 +460,12 @@ export default function App() {
   };
 
   const handleInspectEvent = async (evt: SecurityEventRecord) => {
+    if (demoMode) {
+      setState((prev) => (prev ? { ...prev, activeEvent: evt } : prev));
+      setActiveTab('live');
+      setIsLiveMode(false);
+      return;
+    }
     if (!token) return;
     const res = await fetch(`/api/events/${evt.id}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -478,8 +507,19 @@ export default function App() {
           } catch {
             // ignore
           }
+          setDemoMode(false);
           setUser(u);
           setToken(t);
+        }}
+        onDemoLogin={() => {
+          const demoState = getDemoState();
+          setDemoMode(true);
+          setUser(demoUser);
+          setToken(DEMO_TOKEN);
+          setProperties([demoState.property]);
+          setSelectedPropertyId(demoState.property.id);
+          setState(demoState);
+          setLoadingState(false);
         }}
       />
     );
@@ -521,7 +561,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         onSelectProperty={(id) => {
           setSelectedPropertyId(id);
-          fetchPropertiesAndState(token, id);
+          if (!demoMode) fetchPropertiesAndState(token, id);
         }}
         onChangeMode={handleChangeMode}
         onMarkSafe={handleMarkSafe}
@@ -533,12 +573,18 @@ export default function App() {
           } catch {
             // ignore
           }
+          setDemoMode(false);
           setUser(null);
           setToken(null);
           setState(null);
         }}
         actionLoading={actionLoading}
       />
+      {demoMode && (
+        <div className="bg-[#1A1310] border-b border-[#F25C19]/50 text-[#F3F4F6] text-xs text-center py-2 px-4">
+          Demo mode — sample data, backend not connected
+        </div>
+      )}
 
       {activeTab === 'events' ? (
         <EventsView events={state?.events || []} onInspectEvent={handleInspectEvent} />
@@ -653,7 +699,7 @@ export default function App() {
         </main>
       )}
 
-      {apiKeysOpen && (
+      {apiKeysOpen && !demoMode && (
         <ApiKeysModal token={token} onClose={() => setApiKeysOpen(false)} />
       )}
     </div>

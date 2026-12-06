@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Lock, BookOpen } from 'lucide-react';
 import type { AuthUser } from '../types/homesight';
+import { DEMO_EMAIL, DEMO_PASSWORD } from '../demo/demoData';
 
 interface AuthScreenProps {
   dbConfigured: boolean;
   dbConnected: boolean;
   onAuthenticated: (user: AuthUser, token: string) => void;
+  onDemoLogin: () => void;
 }
 
-export function AuthScreen({ dbConfigured, dbConnected, onAuthenticated }: AuthScreenProps) {
+export function AuthScreen({ dbConfigured, dbConnected, onAuthenticated, onDemoLogin }: AuthScreenProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [hasUsers, setHasUsers] = useState<boolean | null>(null);
   const [name, setName] = useState('');
@@ -32,6 +34,11 @@ export function AuthScreen({ dbConfigured, dbConnected, onAuthenticated }: AuthS
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Frontend-only visitor demo account (invented credentials, no backend).
+    if (email.trim().toLowerCase() === DEMO_EMAIL && password === DEMO_PASSWORD) {
+      onDemoLogin();
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
@@ -210,6 +217,28 @@ export function AuthScreen({ dbConfigured, dbConnected, onAuthenticated }: AuthS
             </span>
           </button>
         </form>
+
+        <div className="mt-5 p-3.5 rounded-xl bg-[#0D0F12] border border-[#24272E] text-xs space-y-2">
+          <div className="font-semibold text-white">Demo account</div>
+          <p className="text-[#9CA3AF] leading-relaxed">
+            Demo account: <span className="font-mono text-white">{DEMO_EMAIL}</span> /{' '}
+            <span className="font-mono text-white">{DEMO_PASSWORD}</span>
+            <br />
+            Explore the dashboard with sample data — no backend required.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('login');
+              setEmail(DEMO_EMAIL);
+              setPassword(DEMO_PASSWORD);
+              onDemoLogin();
+            }}
+            className="w-full py-2 px-4 rounded-xl bg-[#252830] hover:bg-[#2E323C] text-white text-xs font-semibold transition-colors"
+          >
+            Use demo account
+          </button>
+        </div>
       </div>
     </div>
   );
