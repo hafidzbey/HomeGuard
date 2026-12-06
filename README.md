@@ -4,6 +4,8 @@
 
 **Real-time 3D spatial residential security & perimeter intelligence platform.**
 
+**Live Demo:** https://homeguard-self.vercel.app (frontend demo with sample data; demo account on login page where shown)
+
 Interactive nocturnal 3D digital twin, 5 FPS FFmpeg WebRTC/Socket.IO CCTV streaming, external `X-API-Key` event ingestion, and PostgreSQL + Drizzle ORM persistence.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
