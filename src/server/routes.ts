@@ -408,6 +408,104 @@ apiRouter.patch('/properties/:id/mode', requireUserAuth, async (req: Authenticat
   }
 });
 
+// Per-property security analytics: derives posture signals from the live
+// camera roster, recent events, residents, and after-dark activity. Complements
+// /properties/:id/state (raw feeds) with the aggregates the dashboard uses to
+// answer "how is this property doing right now" at a glance.
+apiRouter.get('/properties/:id/analytics', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureDbReady(res)) return;
+  const propertyId = Number(req.params.id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    res.status(400).json({ error: 'Invalid property ID.' });
+    return;
+  }
+
+  try {
+    const db = getDb();
+    const [property] = await db
+      .select()
+      .from(schema.properties)
+      .where(eq(schema.properties.id, propertyId))
+      .limit(1);
+    if (!property) {
+      res.status(404).json({ error: 'Property not found.' });
+      return;
+    }
+
+    const [cameraList, residentList, eventsList, afterDarkList] = await Promise.all([
+      db.select().from(schema.cameras).where(eq(schema.cameras.propertyId, propertyId)),
+      db.select().from(schema.residents).where(eq(schema.residents.propertyId, propertyId)),
+      db
+        .select()
+        .from(schema.securityEvents)
+        .where(eq(schema.securityEvents.propertyId, propertyId))
+        .orderBy(desc(schema.securityEvents.enteredAt))
+        .limit(30),
+      db
+        .select()
+        .from(schema.afterDarkStats)
+        .where(eq(schema.afterDarkStats.propertyId, propertyId)),
+    ]);
+
+    // Camera readiness: a camera reporting anything other than 'clear' needs attention.
+    const cameraStatusCounts = new Map<string, number>();
+    for (const c of cameraList) {
+      cameraStatusCounts.set(c.status, (cameraStatusCounts.get(c.status) ?? 0) + 1);
+    }
+    const camerasNeedingAttention = cameraList.filter((c) => c.status !== 'clear').length;
+
+    // Event triage: recognised residents vs unknown persons, and how many are
+    // still unresolved (active) vs cleared.
+    const recognised = eventsList.filter((e) => e.recognitionStatus === 'recognised').length;
+    const unknown = eventsList.length - recognised;
+    const activeEvents = eventsList.filter((e) => e.status === 'active').length;
+    const avgConfidence = eventsList.length
+      ? Math.round(eventsList.reduce((sum, e) => sum + e.matchConfidence, 0) / eventsList.length)
+      : 0;
+
+    // Residents currently home vs away — drives the "who's protected" signal.
+    const residentsHome = residentList.filter((r) => r.isHome).length;
+
+    // After-dark spikes: total tonight activity vs baseline across all slots.
+    const baselineTotal = afterDarkList.reduce((sum, s) => sum + s.baselineValue, 0);
+    const tonightTotal = afterDarkList.reduce((sum, s) => sum + s.tonightValue, 0);
+    const spikePct = baselineTotal > 0
+      ? Math.round(((tonightTotal - baselineTotal) / baselineTotal) * 1000) / 10
+      : 0;
+
+    res.json({
+      property: { id: property.id, name: property.name, securityMode: property.securityMode },
+      cameras: {
+        total: cameraList.length,
+        needingAttention: camerasNeedingAttention,
+        statusDistribution: [...cameraStatusCounts.entries()]
+          .map(([status, count]) => ({ status, count }))
+          .sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)),
+      },
+      events: {
+        recentCount: eventsList.length,
+        activeCount: activeEvents,
+        recognised,
+        unknown,
+        avgConfidence,
+      },
+      residents: {
+        total: residentList.length,
+        home: residentsHome,
+        away: residentList.length - residentsHome,
+      },
+      afterDark: {
+        baselineTotal,
+        tonightTotal,
+        spikePct,
+      },
+      generatedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 apiRouter.get('/events/:id', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureDbReady(res)) return;
   const eventId = Number(req.params.id);

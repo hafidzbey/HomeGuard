@@ -7,14 +7,17 @@ import { CameraFeedRow } from './components/CameraFeedRow';
 import { RightSidebar } from './components/RightSidebar';
 import { EventsView } from './components/EventsView';
 import { PeopleView } from './components/PeopleView';
+import { SecurityAnalyticsCard } from './components/SecurityAnalyticsCard';
 import { ApiKeysModal } from './components/ApiKeysModal';
 import { AuthScreen } from './components/AuthScreen';
 import { useSocket } from './hooks/useSocket';
 import { DEMO_TOKEN, demoUser, getDemoState } from './demo/demoData';
 import { useCctvStream } from './hooks/useCctvStream';
+import { buildPropertyAnalytics } from './lib/propertyAnalytics';
 import type {
   AuthUser,
   CameraSlug,
+  PropertyAnalytics,
   PropertyFullState,
   PropertyRecord,
   SecurityEventRecord,
@@ -97,6 +100,7 @@ export default function App() {
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [selectedPropertyId, setSelectedPropertyId] = useState<number | null>(null);
   const [state, setState] = useState<PropertyFullState | null>(null);
+  const [analytics, setAnalytics] = useState<PropertyAnalytics | null>(null);
   const [loadingState, setLoadingState] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'live' | 'events' | 'people'>('live');
@@ -172,13 +176,24 @@ export default function App() {
         const targetId = propIdOverride || selectedPropertyId || propList[0]?.id;
         if (!targetId) {
           setState(null);
+          setAnalytics(null);
           return;
         }
         setSelectedPropertyId(targetId);
 
-        const stateRes = await fetch(`/api/properties/${targetId}/state`, {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
+        const [stateRes, analyticsRes] = await Promise.all([
+          fetch(`/api/properties/${targetId}/state`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+          }),
+          fetch(`/api/properties/${targetId}/analytics`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+          }),
+        ]);
+        if (analyticsRes.ok) {
+          setAnalytics((await analyticsRes.json()) as PropertyAnalytics);
+        } else {
+          setAnalytics(null);
+        }
         if (stateRes.ok) {
           const full: PropertyFullState = await stateRes.json();
           const sharedEventParam = new URLSearchParams(window.location.search).get('event');
@@ -209,6 +224,12 @@ export default function App() {
       fetchPropertiesAndState(token);
     }
   }, [token, user, demoMode]);
+
+  // Keep the posture card consistent with the latest snapshot, including
+  // socket-driven updates and the frontend-only demo mode.
+  useEffect(() => {
+    setAnalytics(state ? buildPropertyAnalytics(state) : null);
+  }, [state]);
 
   // Real-time Socket.IO synchronization
   const { socket } = useSocket({
@@ -619,6 +640,7 @@ export default function App() {
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_365px] gap-4 items-start">
               {/* Left Column: 3D Spatial Viewport + 3 Live 5 FPS Camera Cards */}
               <div className="flex flex-col gap-3.5 min-w-0">
+                <SecurityAnalyticsCard analytics={analytics} />
                 <section className="m3-card overflow-hidden">
                   <ViewportTimeline
                     title={activeEvent?.title || 'Perimeter monitoring nominal'}

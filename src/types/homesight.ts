@@ -126,3 +126,34 @@ export interface PropertyFullState {
   notes: EventNoteRecord[];
   afterDarkStats: AfterDarkStatRecord[];
 }
+
+export interface PropertyAnalytics {
+  property: {
+    id: number;
+    name: string;
+    securityMode: PropertyRecord['securityMode'];
+  };
+  cameras: {
+    total: number;
+    needingAttention: number;
+    statusDistribution: Array<{ status: string; count: number }>;
+  };
+  events: {
+    recentCount: number;
+    activeCount: number;
+    recognised: number;
+    unknown: number;
+    avgConfidence: number;
+  };
+  residents: {
+    total: number;
+    home: number;
+    away: number;
+  };
+  afterDark: {
+    baselineTotal: number;
+    tonightTotal: number;
+    spikePct: number;
+  };
+  generatedAt: string;
+}
