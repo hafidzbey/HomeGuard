@@ -157,3 +157,25 @@ export interface PropertyAnalytics {
   };
   generatedAt: string;
 }
+
+export interface CameraHealthEntry {
+  id: number;
+  slug: string;
+  name: string;
+  status: string;
+  lastSeenAt: string;
+  isOnline: boolean;
+  isStale: boolean;
+  health: 'healthy' | 'attention' | 'offline';
+}
+
+export interface CameraHealthSummary {
+  total: number;
+  online: number;
+  offline: number;
+  stale: number;
+  healthy: number;
+  attention: number;
+  cameras: CameraHealthEntry[];
+  generatedAt: string;
+}

@@ -13,6 +13,7 @@ import {
 } from './auth.ts';
 import { broadcastToProperty } from './socket.ts';
 import { streamManager, type CameraSlug } from './stream-manager.ts';
+import { summarizeCameraHealth } from '../lib/propertyAnalytics.ts';
 
 export const apiRouter = Router();
 
@@ -506,6 +507,38 @@ apiRouter.get('/properties/:id/analytics', requireUserAuth, async (req: Authenti
       },
       generatedAt: new Date().toISOString(),
     });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+apiRouter.get('/properties/:id/camera-health', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureDbReady(res)) return;
+  const propertyId = Number(req.params.id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    res.status(400).json({ error: 'Invalid property ID.' });
+    return;
+  }
+
+  try {
+    const db = getDb();
+    const [property] = await db
+      .select()
+      .from(schema.properties)
+      .where(eq(schema.properties.id, propertyId))
+      .limit(1);
+    if (!property) {
+      res.status(404).json({ error: 'Property not found.' });
+      return;
+    }
+
+    const cameraList = await db
+      .select()
+      .from(schema.cameras)
+      .where(eq(schema.cameras.propertyId, propertyId))
+      .orderBy(asc(schema.cameras.id));
+
+    res.json(summarizeCameraHealth(cameraList));
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

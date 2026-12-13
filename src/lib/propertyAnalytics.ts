@@ -1,4 +1,59 @@
-import type { PropertyAnalytics, PropertyFullState } from '../types/homesight';
+import type {
+  CameraHealthSummary,
+  PropertyAnalytics,
+  PropertyFullState,
+} from '../types/homesight';
+
+const STALE_AFTER_MS = 5 * 60 * 1000;
+
+interface CameraHealthSource {
+  id: number;
+  slug: string;
+  name: string;
+  status: string;
+  updatedAt: string | Date;
+}
+
+export function summarizeCameraHealth(
+  cameraList: CameraHealthSource[],
+  nowMs: number = Date.now(),
+): CameraHealthSummary {
+  const cameras = cameraList.map((camera) => {
+    const lastSeenMs = new Date(camera.updatedAt).getTime();
+    const isStale = !Number.isFinite(lastSeenMs) || nowMs - lastSeenMs > STALE_AFTER_MS;
+    const isOnline = camera.status !== 'offline';
+    const health: 'healthy' | 'attention' | 'offline' =
+      camera.status === 'offline' ? 'offline' : isStale ? 'attention' : 'healthy';
+    return {
+      id: camera.id,
+      slug: camera.slug,
+      name: camera.name,
+      status: camera.status,
+      lastSeenAt: new Date(camera.updatedAt).toISOString(),
+      isOnline,
+      isStale,
+      health,
+    };
+  });
+
+  return {
+    total: cameras.length,
+    online: cameras.filter((camera) => camera.isOnline).length,
+    offline: cameras.filter((camera) => !camera.isOnline).length,
+    stale: cameras.filter((camera) => camera.isStale).length,
+    healthy: cameras.filter((camera) => camera.health === 'healthy').length,
+    attention: cameras.filter((camera) => camera.health === 'attention').length,
+    cameras,
+    generatedAt: new Date(nowMs).toISOString(),
+  };
+}
+
+export function buildCameraHealth(
+  state: PropertyFullState,
+  nowMs: number = Date.now(),
+): CameraHealthSummary {
+  return summarizeCameraHealth(state.cameras, nowMs);
+}
 
 // Derive the same security-posture aggregates as the server analytics endpoint
 // from an in-memory property snapshot. Used for demo mode and to keep the

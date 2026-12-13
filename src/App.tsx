@@ -8,14 +8,16 @@ import { RightSidebar } from './components/RightSidebar';
 import { EventsView } from './components/EventsView';
 import { PeopleView } from './components/PeopleView';
 import { SecurityAnalyticsCard } from './components/SecurityAnalyticsCard';
+import { CameraHealthCard } from './components/CameraHealthCard';
 import { ApiKeysModal } from './components/ApiKeysModal';
 import { AuthScreen } from './components/AuthScreen';
 import { useSocket } from './hooks/useSocket';
 import { DEMO_TOKEN, demoUser, getDemoState } from './demo/demoData';
 import { useCctvStream } from './hooks/useCctvStream';
-import { buildPropertyAnalytics } from './lib/propertyAnalytics';
+import { buildCameraHealth, buildPropertyAnalytics } from './lib/propertyAnalytics';
 import type {
   AuthUser,
+  CameraHealthSummary,
   CameraSlug,
   PropertyAnalytics,
   PropertyFullState,
@@ -101,6 +103,7 @@ export default function App() {
   const [selectedPropertyId, setSelectedPropertyId] = useState<number | null>(null);
   const [state, setState] = useState<PropertyFullState | null>(null);
   const [analytics, setAnalytics] = useState<PropertyAnalytics | null>(null);
+  const [cameraHealth, setCameraHealth] = useState<CameraHealthSummary | null>(null);
   const [loadingState, setLoadingState] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'live' | 'events' | 'people'>('live');
@@ -178,15 +181,19 @@ export default function App() {
         if (!targetId) {
           setState(null);
           setAnalytics(null);
+          setCameraHealth(null);
           return;
         }
         setSelectedPropertyId(targetId);
 
-        const [stateRes, analyticsRes] = await Promise.all([
+        const [stateRes, analyticsRes, cameraHealthRes] = await Promise.all([
           fetch(`/api/properties/${targetId}/state`, {
             headers: { Authorization: `Bearer ${authToken}` },
           }),
           fetch(`/api/properties/${targetId}/analytics`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+          }),
+          fetch(`/api/properties/${targetId}/camera-health`, {
             headers: { Authorization: `Bearer ${authToken}` },
           }),
         ]);
@@ -194,6 +201,11 @@ export default function App() {
           setAnalytics((await analyticsRes.json()) as PropertyAnalytics);
         } else {
           setAnalytics(null);
+        }
+        if (cameraHealthRes.ok) {
+          setCameraHealth((await cameraHealthRes.json()) as CameraHealthSummary);
+        } else {
+          setCameraHealth(null);
         }
         if (stateRes.ok) {
           const full: PropertyFullState = await stateRes.json();
@@ -230,6 +242,7 @@ export default function App() {
   // socket-driven updates and the frontend-only demo mode.
   useEffect(() => {
     setAnalytics(state ? buildPropertyAnalytics(state) : null);
+    setCameraHealth(state ? buildCameraHealth(state) : null);
   }, [state]);
 
   // Real-time Socket.IO synchronization
@@ -720,6 +733,7 @@ export default function App() {
               {/* Left Column: 3D Spatial Viewport + 3 Live 5 FPS Camera Cards */}
               <div className="flex flex-col gap-3.5 min-w-0">
                 <SecurityAnalyticsCard analytics={analytics} />
+                <CameraHealthCard health={cameraHealth} />
                 <section className="m3-card overflow-hidden">
                   <ViewportTimeline
                     title={activeEvent?.title || 'Perimeter monitoring nominal'}
