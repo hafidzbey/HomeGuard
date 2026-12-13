@@ -13,7 +13,7 @@ import {
 } from './auth.ts';
 import { broadcastToProperty } from './socket.ts';
 import { streamManager, type CameraSlug } from './stream-manager.ts';
-import { summarizeCameraHealth } from '../lib/propertyAnalytics.ts';
+import { summarizeCameraHealth, buildAfterDarkAnomalies } from '../lib/propertyAnalytics.ts';
 
 export const apiRouter = Router();
 
@@ -539,6 +539,43 @@ apiRouter.get('/properties/:id/camera-health', requireUserAuth, async (req: Auth
       .orderBy(asc(schema.cameras.id));
 
     res.json(summarizeCameraHealth(cameraList));
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+apiRouter.get('/properties/:id/anomalies', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureDbReady(res)) return;
+  const propertyId = Number(req.params.id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    res.status(400).json({ error: 'Invalid property ID.' });
+    return;
+  }
+
+  const rawThreshold = Number(req.query.threshold ?? 1.5);
+  const threshold = Number.isFinite(rawThreshold)
+    ? Math.min(10, Math.max(1, rawThreshold))
+    : 1.5;
+
+  try {
+    const db = getDb();
+    const [property] = await db
+      .select()
+      .from(schema.properties)
+      .where(eq(schema.properties.id, propertyId))
+      .limit(1);
+    if (!property) {
+      res.status(404).json({ error: 'Property not found.' });
+      return;
+    }
+
+    const slots = await db
+      .select()
+      .from(schema.afterDarkStats)
+      .where(eq(schema.afterDarkStats.propertyId, propertyId))
+      .orderBy(asc(schema.afterDarkStats.slotIndex));
+
+    res.json(buildAfterDarkAnomalies(propertyId, slots, threshold));
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

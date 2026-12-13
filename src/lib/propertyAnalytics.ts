@@ -1,4 +1,6 @@
 import type {
+  AfterDarkAnomalyReport,
+  AfterDarkStatRecord,
   CameraHealthSummary,
   PropertyAnalytics,
   PropertyFullState,
@@ -55,9 +57,6 @@ export function buildCameraHealth(
   return summarizeCameraHealth(state.cameras, nowMs);
 }
 
-// Derive the same security-posture aggregates as the server analytics endpoint
-// from an in-memory property snapshot. Used for demo mode and to keep the
-// posture card fresh between socket-driven state updates.
 export function buildPropertyAnalytics(state: PropertyFullState): PropertyAnalytics {
   const { property, cameras, residents, events, afterDarkStats } = state;
 
@@ -106,6 +105,38 @@ export function buildPropertyAnalytics(state: PropertyFullState): PropertyAnalyt
           ? Math.round(((tonightTotal - baselineTotal) / baselineTotal) * 1000) / 10
           : 0,
     },
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+export function buildAfterDarkAnomalies(
+  propertyId: number,
+  slots: AfterDarkStatRecord[],
+  threshold = 1.5,
+): AfterDarkAnomalyReport {
+  const anomalies = slots
+    .filter((slot) => slot.tonightValue > slot.baselineValue && slot.tonightValue > 0)
+    .map((slot) => {
+      const ratio =
+        slot.baselineValue > 0
+          ? Math.round((slot.tonightValue / slot.baselineValue) * 100) / 100
+          : slot.tonightValue;
+      return {
+        cameraSlug: slot.cameraSlug,
+        hourLabel: slot.hourLabel,
+        baselineValue: slot.baselineValue,
+        tonightValue: slot.tonightValue,
+        delta: slot.tonightValue - slot.baselineValue,
+        ratio,
+      };
+    })
+    .filter((slot) => slot.ratio >= threshold)
+    .sort((a, b) => b.ratio - a.ratio || b.delta - a.delta);
+
+  return {
+    propertyId,
+    threshold,
+    anomalies,
     generatedAt: new Date().toISOString(),
   };
 }

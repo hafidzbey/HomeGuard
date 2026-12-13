@@ -179,3 +179,19 @@ export interface CameraHealthSummary {
   cameras: CameraHealthEntry[];
   generatedAt: string;
 }
+
+export interface AfterDarkAnomaly {
+  cameraSlug: string;
+  hourLabel: string;
+  baselineValue: number;
+  tonightValue: number;
+  delta: number;
+  ratio: number;
+}
+
+export interface AfterDarkAnomalyReport {
+  propertyId: number;
+  threshold: number;
+  anomalies: AfterDarkAnomaly[];
+  generatedAt: string;
+}

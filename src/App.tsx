@@ -9,13 +9,19 @@ import { EventsView } from './components/EventsView';
 import { PeopleView } from './components/PeopleView';
 import { SecurityAnalyticsCard } from './components/SecurityAnalyticsCard';
 import { CameraHealthCard } from './components/CameraHealthCard';
+import { AfterDarkAnomalyCard } from './components/AfterDarkAnomalyCard';
 import { ApiKeysModal } from './components/ApiKeysModal';
 import { AuthScreen } from './components/AuthScreen';
 import { useSocket } from './hooks/useSocket';
 import { DEMO_TOKEN, demoUser, getDemoState } from './demo/demoData';
 import { useCctvStream } from './hooks/useCctvStream';
-import { buildCameraHealth, buildPropertyAnalytics } from './lib/propertyAnalytics';
+import {
+  buildAfterDarkAnomalies,
+  buildCameraHealth,
+  buildPropertyAnalytics,
+} from './lib/propertyAnalytics';
 import type {
+  AfterDarkAnomalyReport,
   AuthUser,
   CameraHealthSummary,
   CameraSlug,
@@ -104,6 +110,7 @@ export default function App() {
   const [state, setState] = useState<PropertyFullState | null>(null);
   const [analytics, setAnalytics] = useState<PropertyAnalytics | null>(null);
   const [cameraHealth, setCameraHealth] = useState<CameraHealthSummary | null>(null);
+  const [anomalies, setAnomalies] = useState<AfterDarkAnomalyReport | null>(null);
   const [loadingState, setLoadingState] = useState(false);
 
   const [activeTab, setActiveTab] = useState<'live' | 'events' | 'people'>('live');
@@ -182,11 +189,12 @@ export default function App() {
           setState(null);
           setAnalytics(null);
           setCameraHealth(null);
+          setAnomalies(null);
           return;
         }
         setSelectedPropertyId(targetId);
 
-        const [stateRes, analyticsRes, cameraHealthRes] = await Promise.all([
+        const [stateRes, analyticsRes, cameraHealthRes, anomalyRes] = await Promise.all([
           fetch(`/api/properties/${targetId}/state`, {
             headers: { Authorization: `Bearer ${authToken}` },
           }),
@@ -194,6 +202,9 @@ export default function App() {
             headers: { Authorization: `Bearer ${authToken}` },
           }),
           fetch(`/api/properties/${targetId}/camera-health`, {
+            headers: { Authorization: `Bearer ${authToken}` },
+          }),
+          fetch(`/api/properties/${targetId}/anomalies`, {
             headers: { Authorization: `Bearer ${authToken}` },
           }),
         ]);
@@ -206,6 +217,11 @@ export default function App() {
           setCameraHealth((await cameraHealthRes.json()) as CameraHealthSummary);
         } else {
           setCameraHealth(null);
+        }
+        if (anomalyRes.ok) {
+          setAnomalies((await anomalyRes.json()) as AfterDarkAnomalyReport);
+        } else {
+          setAnomalies(null);
         }
         if (stateRes.ok) {
           const full: PropertyFullState = await stateRes.json();
@@ -243,6 +259,9 @@ export default function App() {
   useEffect(() => {
     setAnalytics(state ? buildPropertyAnalytics(state) : null);
     setCameraHealth(state ? buildCameraHealth(state) : null);
+    setAnomalies(
+      state ? buildAfterDarkAnomalies(state.property.id, state.afterDarkStats) : null,
+    );
   }, [state]);
 
   // Real-time Socket.IO synchronization
@@ -734,6 +753,7 @@ export default function App() {
               <div className="flex flex-col gap-3.5 min-w-0">
                 <SecurityAnalyticsCard analytics={analytics} />
                 <CameraHealthCard health={cameraHealth} />
+                <AfterDarkAnomalyCard report={anomalies} />
                 <section className="m3-card overflow-hidden">
                   <ViewportTimeline
                     title={activeEvent?.title || 'Perimeter monitoring nominal'}
