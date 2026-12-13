@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { eq, desc, asc, and, count, lte, isNotNull } from 'drizzle-orm';
+import { eq, desc, asc, and, count, lte, isNotNull, gte, ilike, or } from 'drizzle-orm';
 import { getDb, isDbConfigured, testDbConnection, schema } from '../db/index.ts';
 import {
   type AuthenticatedRequest,
@@ -25,6 +25,11 @@ function ensureDbReady(res: Response): boolean {
     return false;
   }
   return true;
+}
+
+function csvCell(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  return `"${text.replace(/"/g, '""')}"`;
 }
 
 /* ============================================================================
@@ -501,6 +506,96 @@ apiRouter.get('/properties/:id/analytics', requireUserAuth, async (req: Authenti
       },
       generatedAt: new Date().toISOString(),
     });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
+apiRouter.get('/properties/:id/events/export', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureDbReady(res)) return;
+  const propertyId = Number(req.params.id);
+  if (!Number.isInteger(propertyId) || propertyId <= 0) {
+    res.status(400).json({ error: 'Invalid property ID.' });
+    return;
+  }
+
+  const querySchema = z.object({
+    status: z.enum(['active', 'marked_safe', 'alert_sent']).optional(),
+    q: z.string().trim().max(120).optional(),
+    from: z.string().datetime().optional(),
+    to: z.string().datetime().optional(),
+  });
+  const parsed = querySchema.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid export filters.' });
+    return;
+  }
+
+  try {
+    const db = getDb();
+    const conditions = [eq(schema.securityEvents.propertyId, propertyId)];
+    if (parsed.data.status) {
+      conditions.push(eq(schema.securityEvents.status, parsed.data.status));
+    }
+    if (parsed.data.q) {
+      const pattern = `%${parsed.data.q}%`;
+      conditions.push(
+        or(
+          ilike(schema.securityEvents.title, pattern),
+          ilike(schema.securityEvents.personLabel, pattern),
+        )!,
+      );
+    }
+    if (parsed.data.from) {
+      conditions.push(gte(schema.securityEvents.enteredAt, new Date(parsed.data.from)));
+    }
+    if (parsed.data.to) {
+      conditions.push(lte(schema.securityEvents.enteredAt, new Date(parsed.data.to)));
+    }
+
+    const rows = await db
+      .select()
+      .from(schema.securityEvents)
+      .where(and(...conditions))
+      .orderBy(desc(schema.securityEvents.enteredAt))
+      .limit(1000);
+
+    const header = [
+      'event_id',
+      'entered_at',
+      'title',
+      'person_label',
+      'recognition_status',
+      'match_confidence',
+      'status',
+      'camera_slug',
+      'gate_label',
+    ];
+    const lines = [header.map(csvCell).join(',')];
+    for (const row of rows) {
+      lines.push(
+        [
+          row.id,
+          row.enteredAt.toISOString(),
+          row.title,
+          row.personLabel,
+          row.recognitionStatus,
+          row.matchConfidence,
+          row.status,
+          row.cameraSlug ?? '',
+          row.gateLabel ?? '',
+        ]
+          .map(csvCell)
+          .join(','),
+      );
+    }
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="security-events-property-${propertyId}.csv"`,
+    );
+    res.send(lines.join('\n'));
   } catch (err) {
     res.status(500).json({ error: (err as Error).message });
   }

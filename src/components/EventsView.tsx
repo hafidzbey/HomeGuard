@@ -1,15 +1,19 @@
 import { useState } from 'react';
-import { Search, ShieldCheck, AlertTriangle, Clock } from 'lucide-react';
+import { Search, ShieldCheck, AlertTriangle, Clock, Download } from 'lucide-react';
 import type { SecurityEventRecord } from '../types/homesight';
 
 interface EventsViewProps {
   events: SecurityEventRecord[];
   onInspectEvent: (event: SecurityEventRecord) => void;
+  onExportCsv: (filters: { query: string; status: string; from: string; to: string }) => void;
+  exporting?: boolean;
 }
 
-export function EventsView({ events, onInspectEvent }: EventsViewProps) {
+export function EventsView({ events, onInspectEvent, onExportCsv, exporting }: EventsViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'marked_safe' | 'alert_sent'>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
 
   const filtered = events.filter((e) => {
     const matchesStatus = statusFilter === 'all' || e.status === statusFilter;
@@ -17,7 +21,10 @@ export function EventsView({ events, onInspectEvent }: EventsViewProps) {
       !query.trim() ||
       e.title.toLowerCase().includes(query.toLowerCase()) ||
       e.personLabel.toLowerCase().includes(query.toLowerCase());
-    return matchesStatus && matchesQuery;
+    const enteredMs = new Date(e.enteredAt).getTime();
+    const matchesFrom = !fromDate || enteredMs >= new Date(`${fromDate}T00:00:00`).getTime();
+    const matchesTo = !toDate || enteredMs <= new Date(`${toDate}T23:59:59`).getTime();
+    return matchesStatus && matchesQuery && matchesFrom && matchesTo;
   });
 
   return (
@@ -64,6 +71,37 @@ export function EventsView({ events, onInspectEvent }: EventsViewProps) {
               </button>
             ))}
           </div>
+
+          <input
+            type="date"
+            value={fromDate}
+            onChange={(e) => setFromDate(e.target.value)}
+            aria-label="From date"
+            className="px-2 py-1.5 text-xs bg-[#0D0F12] border border-[#24272E] rounded-lg text-white focus:outline-none focus:border-[#F25C19]"
+          />
+          <input
+            type="date"
+            value={toDate}
+            onChange={(e) => setToDate(e.target.value)}
+            aria-label="To date"
+            className="px-2 py-1.5 text-xs bg-[#0D0F12] border border-[#24272E] rounded-lg text-white focus:outline-none focus:border-[#F25C19]"
+          />
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() =>
+              onExportCsv({
+                query: query.trim(),
+                status: statusFilter,
+                from: fromDate ? new Date(`${fromDate}T00:00:00`).toISOString() : '',
+                to: toDate ? new Date(`${toDate}T23:59:59`).toISOString() : '',
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#F25C19] text-white hover:bg-[#d94f14] disabled:opacity-50 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
         </div>
       </div>
 

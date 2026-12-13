@@ -112,6 +112,7 @@ export default function App() {
   const [actionLoading, setActionLoading] = useState(false);
   const [apiKeysOpen, setApiKeysOpen] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
+  const [exportingEvents, setExportingEvents] = useState(false);
 
   useEffect(() => {
     fetch('/api/health')
@@ -509,6 +510,79 @@ export default function App() {
     }
   };
 
+  const handleExportEvents = async (filters: {
+    query: string;
+    status: string;
+    from: string;
+    to: string;
+  }) => {
+    if (!selectedPropertyId) return;
+    setExportingEvents(true);
+    try {
+      let rows: SecurityEventRecord[] = [];
+      if (demoMode) {
+        const q = filters.query.toLowerCase();
+        rows = (state?.events || []).filter((event) => {
+          const matchesStatus = filters.status === 'all' || event.status === filters.status;
+          const matchesQuery =
+            !q ||
+            event.title.toLowerCase().includes(q) ||
+            event.personLabel.toLowerCase().includes(q);
+          const enteredMs = new Date(event.enteredAt).getTime();
+          const matchesFrom = !filters.from || enteredMs >= new Date(filters.from).getTime();
+          const matchesTo = !filters.to || enteredMs <= new Date(filters.to).getTime();
+          return matchesStatus && matchesQuery && matchesFrom && matchesTo;
+        });
+      } else {
+        if (!token) return;
+        const params = new URLSearchParams();
+        if (filters.status !== 'all') params.set('status', filters.status);
+        if (filters.query) params.set('q', filters.query);
+        if (filters.from) params.set('from', filters.from);
+        if (filters.to) params.set('to', filters.to);
+        const res = await fetch(
+          `/api/properties/${selectedPropertyId}/events/export?${params.toString()}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `security-events-property-${selectedPropertyId}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const lines = [
+        ['event_id', 'entered_at', 'title', 'person_label', 'recognition_status', 'match_confidence', 'status', 'camera_slug'],
+        ...rows.map((event) => [
+          event.id,
+          event.enteredAt,
+          event.title,
+          event.personLabel,
+          event.recognitionStatus,
+          event.matchConfidence,
+          event.status,
+          event.cameraSlug ?? '',
+        ]),
+      ];
+      const blob = new Blob([lines.map((line) => line.map(escape).join(',')).join('\n')], {
+        type: 'text/csv;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `security-events-property-${selectedPropertyId}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingEvents(false);
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#0B0C0E] text-[#9CA3AF] flex items-center justify-center text-sm">
@@ -608,7 +682,12 @@ export default function App() {
       )}
 
       {activeTab === 'events' ? (
-        <EventsView events={state?.events || []} onInspectEvent={handleInspectEvent} />
+        <EventsView
+          events={state?.events || []}
+          onInspectEvent={handleInspectEvent}
+          onExportCsv={handleExportEvents}
+          exporting={exportingEvents}
+        />
       ) : activeTab === 'people' ? (
         <PeopleView residents={state?.residents || []} events={state?.events || []} />
       ) : (
