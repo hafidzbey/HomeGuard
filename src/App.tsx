@@ -615,6 +615,38 @@ export default function App() {
     }
   };
 
+  const handleExportReport = async (event: SecurityEventRecord) => {
+    let report: Record<string, unknown>;
+    if (demoMode) {
+      report = {
+        reportType: 'security-incident',
+        generatedAt: new Date().toISOString(),
+        property: state?.property ?? null,
+        event,
+        camera: state?.cameras.find((camera) => camera.slug === event.cameraSlug) ?? null,
+        trajectory: state?.trajectory ?? [],
+        notes: state?.notes ?? [],
+      };
+    } else {
+      if (!token) return;
+      const res = await fetch(`/api/events/${event.id}/report`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      report = await res.json();
+    }
+
+    const blob = new Blob([JSON.stringify(report, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `incident-${event.id}-${event.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#0B0C0E] text-[#9CA3AF] flex items-center justify-center text-sm">
@@ -718,6 +750,7 @@ export default function App() {
           events={state?.events || []}
           onInspectEvent={handleInspectEvent}
           onExportCsv={handleExportEvents}
+          onExportReport={handleExportReport}
           exporting={exportingEvents}
         />
       ) : activeTab === 'people' ? (

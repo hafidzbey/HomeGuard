@@ -6,10 +6,17 @@ interface EventsViewProps {
   events: SecurityEventRecord[];
   onInspectEvent: (event: SecurityEventRecord) => void;
   onExportCsv: (filters: { query: string; status: string; from: string; to: string }) => void;
+  onExportReport: (event: SecurityEventRecord) => void;
   exporting?: boolean;
 }
 
-export function EventsView({ events, onInspectEvent, onExportCsv, exporting }: EventsViewProps) {
+export function EventsView({
+  events,
+  onInspectEvent,
+  onExportCsv,
+  onExportReport,
+  exporting,
+}: EventsViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'marked_safe' | 'alert_sent'>('all');
   const [fromDate, setFromDate] = useState('');
@@ -163,6 +170,13 @@ export function EventsView({ events, onInspectEvent, onExportCsv, exporting }: E
                     : 'Active alert'}
                 </span>
 
+                <button
+                  type="button"
+                  onClick={() => onExportReport(evt)}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#181A1F] border border-[#2A2D35] text-white hover:bg-[#22252C] transition-colors whitespace-nowrap"
+                >
+                  Export report
+                </button>
                 <button
                   type="button"
                   onClick={() => onInspectEvent(evt)}

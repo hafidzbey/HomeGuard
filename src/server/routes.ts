@@ -711,6 +711,67 @@ apiRouter.get('/events/:id', requireUserAuth, async (req: AuthenticatedRequest, 
   }
 });
 
+apiRouter.get('/events/:id/report', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!ensureDbReady(res)) return;
+  const eventId = Number(req.params.id);
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    res.status(400).json({ error: 'Invalid event ID.' });
+    return;
+  }
+
+  try {
+    const db = getDb();
+    const [event] = await db
+      .select()
+      .from(schema.securityEvents)
+      .where(eq(schema.securityEvents.id, eventId))
+      .limit(1);
+    if (!event) {
+      res.status(404).json({ error: 'Event not found.' });
+      return;
+    }
+
+    const [property, cameraList, trajectory, notes] = await Promise.all([
+      db
+        .select()
+        .from(schema.properties)
+        .where(eq(schema.properties.id, event.propertyId))
+        .limit(1),
+      event.cameraSlug
+        ? db.select().from(schema.cameras).where(eq(schema.cameras.slug, event.cameraSlug)).limit(1)
+        : Promise.resolve([]),
+      db
+        .select()
+        .from(schema.trajectoryPoints)
+        .where(eq(schema.trajectoryPoints.eventId, event.id))
+        .orderBy(asc(schema.trajectoryPoints.recordedAt)),
+      db
+        .select()
+        .from(schema.eventNotes)
+        .where(eq(schema.eventNotes.eventId, event.id))
+        .orderBy(desc(schema.eventNotes.createdAt)),
+    ]);
+
+    res.json({
+      reportType: 'security-incident',
+      generatedAt: new Date().toISOString(),
+      property: property[0]
+        ? {
+            id: property[0].id,
+            name: property[0].name,
+            securityMode: property[0].securityMode,
+          }
+        : null,
+      event,
+      camera: cameraList[0] ?? null,
+      trajectory,
+      notes,
+    });
+  } catch (err) {
+    res.status(500).json({ error: (err as Error).message });
+  }
+});
+
 apiRouter.post('/events/:id/mark-safe', requireUserAuth, async (req: AuthenticatedRequest, res: Response) => {
   if (!ensureDbReady(res)) return;
   const eventId = Number(req.params.id);
